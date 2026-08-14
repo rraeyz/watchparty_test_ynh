@@ -1,0 +1,149 @@
+#!/bin/bash
+source /usr/share/yunohost/helpers
+
+#=================================================
+# DOCKER KURULUMU
+#=================================================
+ynh_script_progression --message="Checking Docker..." --weight=3
+
+if ! command -v docker &>/dev/null; then
+    ynh_script_progression --message="Installing Docker..." --weight=5
+    curl -fsSL https://get.docker.com | bash
+    systemctl enable docker
+    systemctl start docker
+fi
+
+#=================================================
+# PREPARE APPLICATION DIRECTORY
+#=================================================
+ynh_script_progression --message="Preparing directories..." --weight=1
+
+mkdir -p "$install_dir"
+
+#=================================================
+# FETCH WATCHPARTY SOURCE
+#=================================================
+ynh_script_progression --message="Fetching WatchParty source..." --weight=5
+
+git clone --depth 1 --branch vbrowser https://github.com/rraeyz/watchparty.git "$install_dir"
+
+chown -R root:root "$install_dir"
+chmod -R 750 "$install_dir"
+
+#=================================================
+# CREATE ENV FILE
+#=================================================
+ynh_script_progression --message="Creating .env file..." --weight=1
+
+# Default settings for the config panel
+room_capacity=0
+ynh_app_setting_set --app="$app" --key=room_capacity --value="$room_capacity"
+
+firebase_config=""
+ynh_app_setting_set --app="$app" --key=firebase_config --value="$firebase_config"
+
+firebase_admin_config=""
+ynh_app_setting_set --app="$app" --key=firebase_admin_config --value="$firebase_admin_config"
+
+opensubtitles_key=""
+ynh_app_setting_set --app="$app" --key=opensubtitles_key --value="$opensubtitles_key"
+
+subtitle_languages="tr,en"
+ynh_app_setting_set --app="$app" --key=subtitle_languages --value="$subtitle_languages"
+
+# Generate a random password for the bundled PostgreSQL container
+db_pwd=$(ynh_string_random --length=32)
+ynh_app_setting_set --app="$app" --key=db_pwd --value="$db_pwd"
+
+# Admin key the app uses to talk to the neko containers it launches
+vbrowser_admin_key=$(ynh_string_random --length=32)
+ynh_app_setting_set --app="$app" --key=vbrowser_admin_key --value="$vbrowser_admin_key"
+
+# Firebase credentials are JSON blobs containing '@' and '/', which break
+# YunoHost's sed-based ynh_replace_vars, so they're appended verbatim instead.
+# Newlines are stripped because .env is parsed one KEY=VALUE per line, and the
+# Admin SDK file Firebase hands you is pretty-printed across many lines.
+ynh_add_config --template="env" --destination="$install_dir/.env"
+printf 'VITE_FIREBASE_CONFIG=%s\n' \
+    "$(printf '%s' "${firebase_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+printf 'FIREBASE_ADMIN_SDK_CONFIG=%s\n' \
+    "$(printf '%s' "${firebase_admin_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+chmod 400 "$install_dir/.env"
+chown root:root "$install_dir/.env"
+
+#=================================================
+# PREPARE DATABASE INIT SCRIPT
+#=================================================
+# The postgres container runs as the 'postgres' user (uid 999), not root, so the
+# init script must live in a directory it can actually traverse and read.
+ynh_script_progression --message="Preparing database schema..." --weight=1
+
+mkdir -p "$install_dir/initdb"
+cp "$install_dir/sql/schema.sql" "$install_dir/initdb/01-schema.sql"
+chmod 755 "$install_dir" "$install_dir/initdb"
+chmod 644 "$install_dir/initdb/01-schema.sql"
+
+#=================================================
+# CREATE DOCKER COMPOSE
+#=================================================
+ynh_script_progression --message="Configuring Docker Compose..." --weight=1
+
+ynh_add_config --template="docker-compose.yml" --destination="$install_dir/docker-compose.yml"
+
+#=================================================
+# BUILD AND START DOCKER IMAGE
+#=================================================
+ynh_script_progression --message="Building Docker image (may take 5-10 minutes)..." --weight=20
+
+cd "$install_dir"
+docker compose build
+# Clear any database volume left behind by a previous failed install: postgres
+# only applies POSTGRES_PASSWORD on first init, so a stale volume would reject
+# the freshly generated password.
+docker compose down --volumes || true
+docker compose up -d || {
+    echo "--- PostgreSQL container logs ---"
+    docker compose logs postgres | tail -40
+    ynh_die --message="Containers failed to start. See the PostgreSQL logs above."
+}
+
+sleep 15
+
+#=================================================
+# OPEN VIRTUAL BROWSER PORTS
+#=================================================
+# Each neko container publishes a TCP port (5000-5063) for its web/websocket
+# endpoint and a UDP range for the WebRTC media. These have to be reachable
+# from outside, so open them here.
+# NOTE: these must ALSO be allowed in the Oracle Cloud Security List — the
+# YunoHost firewall alone isn't enough on Oracle.
+ynh_script_progression --message="Opening virtual browser ports..." --weight=2
+
+yunohost firewall allow --no-upnp TCP 5000:5063 2>&1 || true
+yunohost firewall allow --no-upnp UDP 59000:65399 2>&1 || true
+
+#=================================================
+# NGINX YAPILANDIRMASI
+#=================================================
+ynh_script_progression --message="Configuring NGINX..." --weight=2
+
+ynh_add_nginx_config
+
+#=================================================
+# SYSTEMD SERVICE
+#=================================================
+ynh_script_progression --message="Creating systemd service..." --weight=1
+
+ynh_add_systemd_config
+systemctl enable "$app.service" --quiet
+ynh_systemd_action --service_name="$app" --action="start"
+
+#=================================================
+# LOG ROTATION
+#=================================================
+ynh_use_logrotate
+
+#=================================================
+# TAMAMLANDI
+#=================================================
+ynh_script_progression --message="$app installed successfully! Available at https://$domain" --last

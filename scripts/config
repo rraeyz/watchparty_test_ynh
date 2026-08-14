@@ -1,0 +1,44 @@
+#!/bin/bash
+source /usr/share/yunohost/helpers
+
+ynh_abort_if_errors
+
+#=================================================
+# APPLY CONFIGURATION
+#=================================================
+# Options in config_panel.toml are bound to app settings of the same name
+# automatically, so no custom get__/set__ functions are needed here.
+#
+# Note: no ynh_script_progression calls in here — the config panel doesn't
+# declare progression weights, so calling it throws "substring expression < 0"
+# and aborts the whole operation.
+ynh_app_config_apply() {
+    # VITE_ variables are baked in at build time, so a change to the client-side
+    # Firebase config means the frontend must be rebuilt, not just restarted.
+    local old_firebase_config
+    old_firebase_config="$(ynh_app_setting_get --app="$app" --key=firebase_config)"
+
+    _ynh_app_config_apply
+
+    # Firebase credentials contain '@' and '/', which break sed substitution.
+    # Newlines are stripped: .env is one KEY=VALUE per line.
+    ynh_add_config --template="env" --destination="$install_dir/.env"
+    printf 'VITE_FIREBASE_CONFIG=%s\n' \
+        "$(printf '%s' "${firebase_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+    printf 'FIREBASE_ADMIN_SDK_CONFIG=%s\n' \
+        "$(printf '%s' "${firebase_admin_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+    chmod 400 "$install_dir/.env"
+    chown root:root "$install_dir/.env"
+
+    cd "$install_dir"
+
+    if [ "$old_firebase_config" != "${firebase_config:-}" ]; then
+        docker compose build watchparty
+    fi
+
+    docker compose down
+    docker compose up -d
+    sleep 10
+}
+
+ynh_app_config_run "$1"

@@ -1,0 +1,103 @@
+#!/bin/bash
+source /usr/share/yunohost/helpers
+
+#=================================================
+# CONTAINER DURDUR
+#=================================================
+ynh_script_progression --message="Stopping container..." --weight=2
+
+ynh_systemd_action --service_name="$app" --action="stop"
+cd "$install_dir" && docker compose down || true
+
+#=================================================
+# UPDATE SOURCE CODE
+#=================================================
+ynh_script_progression --message="Updating WatchParty source..." --weight=3
+
+cd "$install_dir"
+# YunoHost's config helpers chown files to the app user, so git (running as
+# root) refuses to touch the repo. Pass safe.directory per-command rather than
+# using --global, which needs $HOME and that isn't set in app scripts.
+git -c safe.directory="$install_dir" remote set-url origin https://github.com/rraeyz/watchparty.git
+git -c safe.directory="$install_dir" fetch --depth 1 origin vbrowser
+git -c safe.directory="$install_dir" reset --hard origin/vbrowser
+
+chown -R root:root "$install_dir"
+chmod -R 750 "$install_dir"
+
+#=================================================
+# UPDATE ENV AND DOCKER COMPOSE
+#=================================================
+# Ensure settings introduced in later versions exist
+if [ -z "${db_pwd:-}" ]; then
+    db_pwd=$(ynh_string_random --length=32)
+    ynh_app_setting_set --app="$app" --key=db_pwd --value="$db_pwd"
+fi
+if [ -z "${room_capacity:-}" ]; then
+    room_capacity=0
+    ynh_app_setting_set --app="$app" --key=room_capacity --value="$room_capacity"
+fi
+if [ -z "${firebase_config:-}" ]; then
+    firebase_config=""
+    ynh_app_setting_set --app="$app" --key=firebase_config --value=""
+fi
+if [ -z "${firebase_admin_config:-}" ]; then
+    firebase_admin_config=""
+    ynh_app_setting_set --app="$app" --key=firebase_admin_config --value=""
+fi
+if [ -z "${opensubtitles_key:-}" ]; then
+    opensubtitles_key=""
+    ynh_app_setting_set --app="$app" --key=opensubtitles_key --value=""
+fi
+if [ -z "${subtitle_languages:-}" ]; then
+    subtitle_languages="tr,en"
+    ynh_app_setting_set --app="$app" --key=subtitle_languages --value="$subtitle_languages"
+fi
+if [ -z "${vbrowser_admin_key:-}" ]; then
+    vbrowser_admin_key=$(ynh_string_random --length=32)
+    ynh_app_setting_set --app="$app" --key=vbrowser_admin_key --value="$vbrowser_admin_key"
+fi
+
+# Firebase credentials contain '@' and '/', which break sed-based substitution.
+# Newlines are stripped: .env is one KEY=VALUE per line.
+ynh_add_config --template="env" --destination="$install_dir/.env"
+printf 'VITE_FIREBASE_CONFIG=%s\n' \
+    "$(printf '%s' "${firebase_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+printf 'FIREBASE_ADMIN_SDK_CONFIG=%s\n' \
+    "$(printf '%s' "${firebase_admin_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+chmod 400 "$install_dir/.env"
+chown root:root "$install_dir/.env"
+
+ynh_add_config --template="docker-compose.yml" --destination="$install_dir/docker-compose.yml"
+
+# The postgres container runs as uid 999, so its init script must be readable
+mkdir -p "$install_dir/initdb"
+cp "$install_dir/sql/schema.sql" "$install_dir/initdb/01-schema.sql"
+chmod 755 "$install_dir" "$install_dir/initdb"
+chmod 644 "$install_dir/initdb/01-schema.sql"
+chmod 400 "$install_dir/.env"
+
+#=================================================
+# REBUILD AND START
+#=================================================
+ynh_script_progression --message="Rebuilding Docker image..." --weight=20
+
+cd "$install_dir"
+docker compose build
+docker compose up -d
+sleep 15
+
+#=================================================
+# UPDATE NGINX
+#=================================================
+ynh_add_nginx_config
+
+#=================================================
+# RESTART SERVICE
+#=================================================
+ynh_systemd_action --service_name="$app" --action="start"
+
+#=================================================
+# TAMAMLANDI
+#=================================================
+ynh_script_progression --message="$app upgraded!" --last

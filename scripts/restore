@@ -1,0 +1,73 @@
+#!/bin/bash
+source /usr/share/yunohost/helpers
+
+ynh_script_progression --message="Restoring $app..." --weight=5
+
+#=================================================
+# CHECK DOCKER
+#=================================================
+if ! command -v docker &>/dev/null; then
+    curl -fsSL https://get.docker.com | bash
+    systemctl enable docker
+    systemctl start docker
+fi
+
+#=================================================
+# RE-CLONE SOURCE CODE
+#=================================================
+mkdir -p "$install_dir"
+git clone --depth 1 --branch vbrowser https://github.com/rraeyz/watchparty.git "$install_dir"
+
+#=================================================
+# REGENERATE CONFIGURATION
+#=================================================
+# The .env file is rebuilt from the app settings (which YunoHost restores
+# automatically) rather than restored verbatim — that way a malformed .env in
+# an old backup can't break the restore.
+chown -R root:root "$install_dir"
+chmod -R 750 "$install_dir"
+
+ynh_add_config --template="env" --destination="$install_dir/.env"
+printf 'VITE_FIREBASE_CONFIG=%s\n' \
+    "$(printf '%s' "${firebase_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+printf 'FIREBASE_ADMIN_SDK_CONFIG=%s\n' \
+    "$(printf '%s' "${firebase_admin_config:-}" | tr -d '\n\r')" >> "$install_dir/.env"
+
+ynh_add_config --template="docker-compose.yml" --destination="$install_dir/docker-compose.yml"
+
+# The postgres container runs as uid 999, so its init script must be readable
+mkdir -p "$install_dir/initdb"
+cp "$install_dir/sql/schema.sql" "$install_dir/initdb/01-schema.sql"
+chmod 755 "$install_dir" "$install_dir/initdb"
+chmod 644 "$install_dir/initdb/01-schema.sql"
+chmod 400 "$install_dir/.env"
+
+#=================================================
+# BUILD AND START
+#=================================================
+cd "$install_dir"
+docker compose build
+docker compose up -d
+
+# Wait for PostgreSQL to accept connections before restoring data
+sleep 20
+
+#=================================================
+# RESTORE THE DATABASE
+#=================================================
+if ynh_restore_file --origin_path="$install_dir/db-backup.sql" --not_mandatory; then
+    ynh_script_progression --message="Restoring database..." --weight=5
+    docker exec -i "${app}-db" psql -U watchparty -d watchparty \
+        < "$install_dir/db-backup.sql"
+    rm -f "$install_dir/db-backup.sql"
+fi
+
+#=================================================
+# SYSTEM CONFIGURATION
+#=================================================
+ynh_add_nginx_config
+ynh_add_systemd_config
+systemctl enable "$app.service" --quiet
+ynh_systemd_action --service_name="$app" --action="start"
+
+ynh_script_progression --message="$app restored!" --last

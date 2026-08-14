@@ -1,0 +1,45 @@
+#!/bin/bash
+source /usr/share/yunohost/helpers
+
+#=================================================
+# STOP AND REMOVE DOCKER CONTAINER
+#=================================================
+ynh_script_progression --message="Stopping Docker container..." --weight=3
+
+# Clean up any neko containers this instance launched
+docker ps --filter "label=vbrowser$app" --quiet | xargs -r docker rm -fv || true
+
+# --volumes also deletes the PostgreSQL data (rooms, accounts).
+# Take a YunoHost backup first if you want to keep it.
+cd "$install_dir" 2>/dev/null && docker compose down --rmi local --volumes || true
+
+#=================================================
+# REMOVE SERVICE
+#=================================================
+ynh_script_progression --message="Removing systemd service..." --weight=1
+
+ynh_remove_systemd_config
+
+#=================================================
+# NGINX KALDIR
+#=================================================
+ynh_script_progression --message="Removing NGINX configuration..." --weight=1
+
+ynh_remove_nginx_config
+
+#=================================================
+# LOG ROTATION KALDIR
+#=================================================
+ynh_remove_logrotate
+
+#=================================================
+# REMOVE APPLICATION DIRECTORY
+#=================================================
+ynh_script_progression --message="Removing application files..." --weight=2
+
+ynh_secure_remove --file="$install_dir"
+
+#=================================================
+# TAMAMLANDI
+#=================================================
+ynh_script_progression --message="$app removed." --last
