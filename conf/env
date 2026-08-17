@@ -19,8 +19,10 @@ ROOM_CAPACITY=__ROOM_CAPACITY__
 #=================================================
 # Runs a real browser on the server and streams it to everyone in the room,
 # so people on phones (which can't screen share) can still open any site.
-# Format: provider:size:region:limit:minimum:hostname
-VM_MANAGER_CONFIG=Docker:standard:US:2:0:__DOMAIN__
+# Format: provider:size:region:minSize:limitSize:hostname
+# minSize 0 = don't keep idle browsers warm, start one on demand.
+# limitSize 2 = never run more than two at once (each wants ~2GB RAM).
+VM_MANAGER_CONFIG=Docker:standard:US:0:2:__DOMAIN__
 # Run docker locally via the mounted socket instead of over SSH
 VBROWSER_USE_DOCKER_SOCKET=1
 # Neko v2 ARM64 image — matches the env var names this code expects.
