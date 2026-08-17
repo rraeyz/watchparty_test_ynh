@@ -43,7 +43,7 @@ services:
       # The virtual browser manager launches neko containers on the host
       - /var/run/docker.sock:/var/run/docker.sock
       # Neko reuses the domain's TLS certificate
-      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /etc/yunohost/certs:/etc/yunohost/certs:ro
     mem_limit: 1g
     memswap_limit: 1g
     logging:

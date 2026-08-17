@@ -27,9 +27,13 @@ VBROWSER_USE_DOCKER_SOCKET=1
 # Firefox needs no SYS_ADMIN and less shared memory than Chromium variants.
 VBROWSER_IMAGE=m1k1o/neko:arm-firefox
 VBROWSER_ADMIN_KEY=__VBROWSER_ADMIN_KEY__
-# Neko terminates TLS itself using the domain's existing certificate
-SSL_CRT_FILE=/etc/letsencrypt/live/__DOMAIN__/fullchain.pem
-SSL_KEY_FILE=/etc/letsencrypt/live/__DOMAIN__/privkey.pem
+# Neko terminates TLS itself using the domain's existing certificate.
+# These are deliberately NOT called SSL_CRT_FILE/SSL_KEY_FILE — those would make
+# this server serve HTTPS directly, but it sits behind nginx and must stay HTTP.
+# YunoHost keeps the live certs under /etc/yunohost/certs, not /etc/letsencrypt.
+VBROWSER_SSL_MOUNT=/etc/yunohost/certs
+VBROWSER_SSL_CRT_FILE=/etc/yunohost/certs/__DOMAIN__/crt.pem
+VBROWSER_SSL_KEY_FILE=/etc/yunohost/certs/__DOMAIN__/key.pem
 # Expose the vbrowser button in the UI
 VITE_ENABLE_VBROWSER=true
 
