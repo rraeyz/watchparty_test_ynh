@@ -25,9 +25,14 @@ ROOM_CAPACITY=__ROOM_CAPACITY__
 VM_MANAGER_CONFIG=Docker:standard:US:0:2:__DOMAIN__
 # Run docker locally via the mounted socket instead of over SSH
 VBROWSER_USE_DOCKER_SOCKET=1
-# Neko v2 ARM64 image — matches the env var names this code expects.
-# Firefox needs no SYS_ADMIN and less shared memory than Chromium variants.
-VBROWSER_IMAGE=m1k1o/neko:arm-firefox
+# Neko v3 image — has ARM64 builds. It auto-enables V2 legacy mode as soon as a
+# V2 env var (NEKO_PASSWORD, NEKO_BIND, NEKO_EPR...) is set, which is what this
+# code sends, so the old variable names still work.
+# Firefox flavor: lighter than the Chromium ones and needs no SYS_ADMIN.
+VBROWSER_IMAGE=ghcr.io/m1k1o/neko/firefox:latest
+# WebRTC has to advertise an address the client can actually reach. On Oracle
+# the instance only sees its private IP, so this must be the public one.
+VBROWSER_NAT1TO1=__PUBLIC_IP__
 VBROWSER_ADMIN_KEY=__VBROWSER_ADMIN_KEY__
 # Neko terminates TLS itself using the domain's existing certificate.
 # These are deliberately NOT called SSL_CRT_FILE/SSL_KEY_FILE — those would make

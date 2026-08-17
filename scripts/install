@@ -59,6 +59,15 @@ ynh_app_setting_set --app="$app" --key=db_pwd --value="$db_pwd"
 vbrowser_admin_key=$(ynh_string_random --length=32)
 ynh_app_setting_set --app="$app" --key=vbrowser_admin_key --value="$vbrowser_admin_key"
 
+# Neko must advertise a reachable address for WebRTC. On Oracle (and most
+# clouds) the instance only knows its private IP, so look up the public one.
+public_ip=$(curl -s --max-time 10 https://ifconfig.co/ip || true)
+public_ip=$(echo "$public_ip" | tr -d '[:space:]')
+if [ -z "$public_ip" ]; then
+    ynh_print_warn --message="Could not detect the public IP; the virtual browser may fail to connect. Set it later in the app settings."
+fi
+ynh_app_setting_set --app="$app" --key=public_ip --value="$public_ip"
+
 # Firebase credentials are JSON blobs containing '@' and '/', which break
 # YunoHost's sed-based ynh_replace_vars, so they're appended verbatim instead.
 # Newlines are stripped because .env is parsed one KEY=VALUE per line, and the

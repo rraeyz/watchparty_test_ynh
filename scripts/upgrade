@@ -57,6 +57,11 @@ if [ -z "${vbrowser_admin_key:-}" ]; then
     vbrowser_admin_key=$(ynh_string_random --length=32)
     ynh_app_setting_set --app="$app" --key=vbrowser_admin_key --value="$vbrowser_admin_key"
 fi
+if [ -z "${public_ip:-}" ]; then
+    public_ip=$(curl -s --max-time 10 https://ifconfig.co/ip || true)
+    public_ip=$(echo "$public_ip" | tr -d '[:space:]')
+    ynh_app_setting_set --app="$app" --key=public_ip --value="$public_ip"
+fi
 
 # Firebase credentials contain '@' and '/', which break sed-based substitution.
 # Newlines are stripped: .env is one KEY=VALUE per line.
