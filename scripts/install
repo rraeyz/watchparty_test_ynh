@@ -91,6 +91,26 @@ ynh_script_progression --message="Configuring Docker Compose..." --weight=1
 ynh_add_config --template="docker-compose.yml" --destination="$install_dir/docker-compose.yml"
 
 #=================================================
+# OPEN VIRTUAL BROWSER PORTS
+#=================================================
+# Each neko container publishes a TCP port (5000-5063) for its web/websocket
+# endpoint and a UDP range for the WebRTC media. These have to be reachable
+# from outside, so open them here.
+# NOTE: these must ALSO be allowed in the Oracle Cloud Security List — the
+# YunoHost firewall alone isn't enough on Oracle.
+ynh_script_progression --message="Opening virtual browser ports..." --weight=2
+
+yunohost firewall allow --no-upnp TCP 5000:5063 2>&1 || true
+yunohost firewall allow --no-upnp UDP 59000:65399 2>&1 || true
+
+
+# YunoHost's firewall reload flushes iptables, which removes Docker's own
+# chains and leaves it unable to create networks. Restarting Docker
+# rebuilds them, so do it before we bring containers up.
+systemctl restart docker
+sleep 5
+
+#=================================================
 # BUILD AND START DOCKER IMAGE
 #=================================================
 ynh_script_progression --message="Building Docker image (may take 5-10 minutes)..." --weight=20
@@ -108,19 +128,6 @@ docker compose up -d || {
 }
 
 sleep 15
-
-#=================================================
-# OPEN VIRTUAL BROWSER PORTS
-#=================================================
-# Each neko container publishes a TCP port (5000-5063) for its web/websocket
-# endpoint and a UDP range for the WebRTC media. These have to be reachable
-# from outside, so open them here.
-# NOTE: these must ALSO be allowed in the Oracle Cloud Security List — the
-# YunoHost firewall alone isn't enough on Oracle.
-ynh_script_progression --message="Opening virtual browser ports..." --weight=2
-
-yunohost firewall allow --no-upnp TCP 5000:5063 2>&1 || true
-yunohost firewall allow --no-upnp UDP 59000:65399 2>&1 || true
 
 #=================================================
 # NGINX YAPILANDIRMASI
